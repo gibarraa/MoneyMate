@@ -15,6 +15,7 @@ import type {
   BudgetDraft,
   FinanceSnapshot,
   GoalDraft,
+  ReportSummary,
   TransactionDraft,
 } from "@/types/finance";
 
@@ -22,6 +23,7 @@ interface FinanceContextValue {
   snapshot: FinanceSnapshot | null;
   isLoading: boolean;
   refresh: () => Promise<void>;
+  generateReport: () => Promise<ReportSummary>;
   saveTransaction: (draft: TransactionDraft, currentId?: string) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   saveBudget: (draft: BudgetDraft, currentId?: string) => Promise<void>;
@@ -31,14 +33,14 @@ interface FinanceContextValue {
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
 export const FinanceProvider = ({ children }: PropsWithChildren) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, token } = useAuth();
   const [snapshot, setSnapshot] = useState<FinanceSnapshot | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const refresh = async () => {
     setIsLoading(true);
     try {
-      const nextSnapshot = await financeService.getSnapshot();
+      const nextSnapshot = await financeService.getSnapshot(token);
       setSnapshot(nextSnapshot);
     } finally {
       setIsLoading(false);
@@ -53,20 +55,24 @@ export const FinanceProvider = ({ children }: PropsWithChildren) => {
     }
 
     void refresh();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, token]);
+
+  const generateReport: FinanceContextValue["generateReport"] = async () => {
+    return financeService.generateReport(token);
+  };
 
   const saveTransaction: FinanceContextValue["saveTransaction"] = async (
     draft,
     currentId,
   ) => {
-    const nextSnapshot = await financeService.saveTransaction(draft, currentId);
+    const nextSnapshot = await financeService.saveTransaction(draft, currentId, token);
     setSnapshot(nextSnapshot);
   };
 
   const deleteTransaction: FinanceContextValue["deleteTransaction"] = async (
     id,
   ) => {
-    const nextSnapshot = await financeService.deleteTransaction(id);
+    const nextSnapshot = await financeService.deleteTransaction(id, token);
     setSnapshot(nextSnapshot);
   };
 
@@ -74,7 +80,7 @@ export const FinanceProvider = ({ children }: PropsWithChildren) => {
     draft,
     currentId,
   ) => {
-    const nextSnapshot = await financeService.saveBudget(draft, currentId);
+    const nextSnapshot = await financeService.saveBudget(draft, currentId, token);
     setSnapshot(nextSnapshot);
   };
 
@@ -82,7 +88,7 @@ export const FinanceProvider = ({ children }: PropsWithChildren) => {
     draft,
     currentId,
   ) => {
-    const nextSnapshot = await financeService.saveGoal(draft, currentId);
+    const nextSnapshot = await financeService.saveGoal(draft, currentId, token);
     setSnapshot(nextSnapshot);
   };
 
@@ -92,6 +98,7 @@ export const FinanceProvider = ({ children }: PropsWithChildren) => {
         snapshot,
         isLoading,
         refresh,
+        generateReport,
         saveTransaction,
         deleteTransaction,
         saveBudget,

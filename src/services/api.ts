@@ -1,6 +1,19 @@
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000/api";
+const runtimeApiUrl =
+  typeof window !== "undefined" ? window.__APP_CONFIG__?.API_URL : undefined;
+
+const API_URL = runtimeApiUrl ?? import.meta.env.VITE_API_URL ?? "http://localhost:4000/api";
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
 
 interface RequestOptions {
   method?: HttpMethod;
@@ -22,7 +35,18 @@ export const apiRequest = async <T>(
   });
 
   if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
+    let message = `Request failed with status ${response.status}`;
+
+    try {
+      const data = (await response.json()) as { message?: string };
+      if (data.message) {
+        message = data.message;
+      }
+    } catch {
+      // Ignore invalid JSON bodies from the API.
+    }
+
+    throw new ApiError(message, response.status);
   }
 
   return (await response.json()) as T;

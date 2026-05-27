@@ -9,24 +9,25 @@ export const ReportsPage = () => {
   usePageMeta("Reportes");
 
   const summary = useReportSummary();
-  const { snapshot } = useFinance();
+  const { snapshot, generateReport } = useFinance();
   const { notify } = useToast();
 
   if (!summary || !snapshot) {
     return null;
   }
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
+    const nextSummary = await generateReport();
     const content = [
-      `Reporte mensual MoneyMate - ${summary.monthLabel}`,
+      `Reporte mensual MoneyMate - ${nextSummary.monthLabel}`,
       "",
-      `Ingresos: ${formatCurrency(summary.incomeTotal)}`,
-      `Egresos: ${formatCurrency(summary.expenseTotal)}`,
-      `Balance neto: ${formatCurrency(summary.netTotal)}`,
-      `Mayor gasto: ${summary.topExpenseCategory}`,
+      `Ingresos: ${formatCurrency(nextSummary.incomeTotal)}`,
+      `Egresos: ${formatCurrency(nextSummary.expenseTotal)}`,
+      `Balance neto: ${formatCurrency(nextSummary.netTotal)}`,
+      `Mayor gasto: ${nextSummary.topExpenseCategory}`,
       "",
-      `Recomendación: ${summary.recommendation.title}`,
-      summary.recommendation.message,
+      `Recomendación: ${nextSummary.recommendation.title}`,
+      nextSummary.recommendation.message,
     ].join("\n");
 
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
@@ -103,7 +104,7 @@ export const ReportsPage = () => {
           <h3 className="mt-2 font-display text-xl text-white">Reporte</h3>
 
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button onClick={handleGenerate}>
+            <Button onClick={() => void handleGenerate()}>
               <ReportsIcon className="h-4 w-4" />
               Descargar
             </Button>

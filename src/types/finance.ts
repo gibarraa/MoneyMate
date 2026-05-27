@@ -3,7 +3,7 @@ export type TransactionType = "income" | "expense";
 export interface Account {
   id: string;
   name: string;
-  type: "cash" | "bank" | "card" | "wallet";
+  type: "cash" | "bank" | "card" | "wallet" | "debit" | "credit" | "savings";
 }
 
 export interface Transaction {

@@ -11,7 +11,7 @@ Frontend premium de **MoneyMate**, una app web para registrar ingresos y egresos
 - Recharts
 - Lucide React
 
-Nota: el frontend incluye persistencia local inteligente para funcionar incluso cuando el backend todavía no está disponible. En cuanto la API responda, la capa `services/` está lista para conectarse a `VITE_API_URL`.
+Nota: el frontend ya está conectado a la API real por `VITE_API_URL`, pero mantiene fallback local para seguir funcionando si el backend no está disponible.
 
 ## Funcionalidades implementadas
 
@@ -28,7 +28,7 @@ Nota: el frontend incluye persistencia local inteligente para funcionar incluso 
 
 ## Usuario demo
 
-Puedes entrar con cualquier correo y contraseña. Por defecto el formulario carga:
+Con backend levantado, el demo compartido es:
 
 - Email: `demo@moneymate.app`
 - Password: `123456`
@@ -105,17 +105,21 @@ src/
 ## Deploy
 
 El proyecto incluye `vercel.json` para soportar rutas SPA en Vercel.
+Solo falta definir `VITE_API_URL` con la URL pública del backend.
 
-## Backend esperado
+También quedó listo para Railway con:
 
-Este frontend espera una API compatible en:
+- `Dockerfile`
+- `railway.json`
+- `API_URL` como variable de entorno en runtime
+
+## Backend conectado
+
+Este frontend ya consume una API compatible en:
 
 - `POST /auth/login`
 - `POST /auth/register`
 - `GET /auth/me`
-
-Y puede extenderse fácilmente para conectar:
-
 - `/transactions`
 - `/budgets`
 - `/goals`

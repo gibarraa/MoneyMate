@@ -71,6 +71,13 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
 
       try {
         const nextUser = await authService.getCurrentUser(storedToken);
+        if (!nextUser) {
+          clearSession();
+          setToken(null);
+          setUser(null);
+          return;
+        }
+
         setUser(nextUser ?? storedUser);
       } finally {
         setIsLoading(false);

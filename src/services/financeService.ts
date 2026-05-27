@@ -1,3 +1,4 @@
+import { ApiError, apiRequest } from "@/services/api";
 import type {
   Account,
   Budget,
@@ -23,6 +24,54 @@ const palette = [
   "#a78bfa",
   "#38bdf8",
 ];
+
+interface ApiAccount {
+  id: string;
+  name: string;
+  type: string;
+  balance?: number;
+}
+
+interface ApiTransaction {
+  id: string;
+  amount: number;
+  type: "income" | "expense";
+  description: string;
+  notes?: string | null;
+  date: string;
+  categoryId: string;
+  accountId: string;
+  category: { id: string; name: string };
+  account: { id: string; name: string; type: string; balance: number };
+}
+
+interface ApiBudget {
+  id: string;
+  categoryId: string;
+  category: { id: string; name: string };
+  limitAmount: number;
+  spentAmount: number;
+  percentageUsed: number;
+  remainingAmount: number;
+}
+
+interface ApiGoal {
+  id: string;
+  title: string;
+  description?: string | null;
+  targetAmount: number;
+  currentAmount: number;
+  deadline: string;
+}
+
+interface ApiRecommendation {
+  _id?: string;
+  id?: string;
+  title: string;
+  message: string;
+  type?: string;
+  priority?: "low" | "medium" | "high";
+}
 
 const startOfMonth = (date = new Date()) => {
   const clone = new Date(date);
@@ -131,7 +180,7 @@ const defaultTransactions = (): Transaction[] => [
     id: "tx-2",
     amount: 820,
     type: "expense",
-    description: "Súper semanal",
+    description: "Super semanal",
     categoryId: "food",
     category: "Comida",
     accountId: "account-main",
@@ -197,7 +246,7 @@ const defaultTransactions = (): Transaction[] => [
     id: "tx-8",
     amount: 340,
     type: "expense",
-    description: "Café y coworking",
+    description: "Cafe y coworking",
     categoryId: "food",
     category: "Comida",
     accountId: "account-cash",
@@ -380,21 +429,142 @@ const syncBudgets = (budgets: Budget[], transactions: Transaction[]) =>
       .reduce((total, transaction) => total + transaction.amount, 0),
   }));
 
-export const financeService = {
-  async getSnapshot() {
-    const stored = readStoredSnapshot();
+const getFallbackSnapshot = () => {
+  const stored = readStoredSnapshot();
 
-    if (!stored) {
-      return saveSnapshot(createSeedSnapshot());
+  if (!stored) {
+    return saveSnapshot(createSeedSnapshot());
+  }
+
+  return saveSnapshot({
+    ...stored,
+    recommendations: syncRecommendations(stored.recommendations),
+  });
+};
+
+const isOfflineFallbackCandidate = (error: unknown) => !(error instanceof ApiError);
+
+const mapAccountType = (type: string): Account["type"] => {
+  if (type === "debit") return "bank";
+  if (type === "credit") return "card";
+  if (type === "savings") return "wallet";
+  return "cash";
+};
+
+const mapApiTransaction = (transaction: ApiTransaction): Transaction => ({
+  id: transaction.id,
+  amount: transaction.amount,
+  type: transaction.type,
+  description: transaction.description,
+  categoryId: transaction.categoryId,
+  category: transaction.category.name,
+  accountId: transaction.accountId,
+  accountName: transaction.account.name,
+  date: transaction.date,
+  notes: transaction.notes ?? undefined,
+});
+
+const mapApiBudget = (budget: ApiBudget): Budget => ({
+  id: budget.id,
+  categoryId: budget.categoryId,
+  category: budget.category.name,
+  limit: budget.limitAmount,
+  spent: budget.spentAmount,
+  period: "monthly",
+});
+
+const mapApiGoal = (goal: ApiGoal): Goal => ({
+  id: goal.id,
+  title: goal.title,
+  description: goal.description ?? "",
+  targetAmount: goal.targetAmount,
+  savedAmount: goal.currentAmount,
+  deadline: goal.deadline,
+});
+
+const mapApiRecommendation = (recommendation: ApiRecommendation): Recommendation => {
+  const tone =
+    recommendation.priority === "high" || recommendation.type === "warning"
+      ? "alert"
+      : recommendation.type === "saving" || recommendation.type === "goal"
+        ? "positive"
+        : "neutral";
+
+  return {
+    id: recommendation.id ?? recommendation._id ?? crypto.randomUUID(),
+    title: recommendation.title,
+    message: recommendation.message,
+    tone,
+  };
+};
+
+const fetchApiSnapshot = async (token: string): Promise<FinanceSnapshot> => {
+  const [accounts, transactions, budgets, goals, recommendations] =
+    await Promise.all([
+      apiRequest<ApiAccount[]>("/accounts", { token }),
+      apiRequest<ApiTransaction[]>("/transactions", { token }),
+      apiRequest<ApiBudget[]>("/budgets", { token }),
+      apiRequest<ApiGoal[]>("/goals", { token }),
+      apiRequest<ApiRecommendation[]>("/recommendations", { token }),
+    ]);
+
+  return {
+    accounts: accounts.map((account) => ({
+      id: account.id,
+      name: account.name,
+      type: mapAccountType(account.type),
+    })),
+    transactions: transactions.map(mapApiTransaction),
+    budgets: budgets.map(mapApiBudget),
+    goals: goals.map(mapApiGoal),
+    recommendations:
+      recommendations.length > 0
+        ? recommendations.map(mapApiRecommendation)
+        : defaultRecommendations,
+    lastSynced: new Date().toISOString(),
+  };
+};
+
+export const financeService = {
+  async getSnapshot(token?: string | null) {
+    if (token) {
+      try {
+        const snapshot = await fetchApiSnapshot(token);
+        return saveSnapshot(snapshot);
+      } catch (error) {
+        if (!isOfflineFallbackCandidate(error)) {
+          throw error;
+        }
+      }
     }
 
-    return saveSnapshot({
-      ...stored,
-      recommendations: syncRecommendations(stored.recommendations),
-    });
+    return getFallbackSnapshot();
   },
 
-  async saveTransaction(draft: TransactionDraft, currentId?: string) {
+  async saveTransaction(
+    draft: TransactionDraft,
+    currentId?: string,
+    token?: string | null,
+  ) {
+    if (token) {
+      try {
+        await apiRequest(
+          currentId ? `/transactions/${currentId}` : "/transactions",
+          {
+            method: currentId ? "PUT" : "POST",
+            token,
+            body: draft,
+          },
+        );
+
+        return await this.getSnapshot(token);
+      } catch (error) {
+        if (!isOfflineFallbackCandidate(error)) {
+          throw error;
+        }
+      }
+    }
+
     const snapshot = await this.getSnapshot();
     const account = findAccount(snapshot, draft.accountId);
 
@@ -424,7 +594,22 @@ export const financeService = {
     });
   },
 
-  async deleteTransaction(id: string) {
+  async deleteTransaction(id: string, token?: string | null) {
+    if (token) {
+      try {
+        await apiRequest(`/transactions/${id}`, {
+          method: "DELETE",
+          token,
+        });
+
+        return await this.getSnapshot(token);
+      } catch (error) {
+        if (!isOfflineFallbackCandidate(error)) {
+          throw error;
+        }
+      }
+    }
+
     const snapshot = await this.getSnapshot();
     const transactions = snapshot.transactions.filter((item) => item.id !== id);
     return saveSnapshot({
@@ -434,7 +619,30 @@ export const financeService = {
     });
   },
 
-  async saveBudget(draft: BudgetDraft, currentId?: string) {
+  async saveBudget(
+    draft: BudgetDraft,
+    currentId?: string,
+    token?: string | null,
+  ) {
+    if (token) {
+      try {
+        await apiRequest(currentId ? `/budgets/${currentId}` : "/budgets", {
+          method: currentId ? "PUT" : "POST",
+          token,
+          body: {
+            categoryId: draft.categoryId,
+            limit: draft.limit,
+          },
+        });
+
+        return await this.getSnapshot(token);
+      } catch (error) {
+        if (!isOfflineFallbackCandidate(error)) {
+          throw error;
+        }
+      }
+    }
+
     const snapshot = await this.getSnapshot();
     const matchingSpent = snapshot.transactions
       .filter(
@@ -460,7 +668,27 @@ export const financeService = {
     return saveSnapshot({ ...snapshot, budgets });
   },
 
-  async saveGoal(draft: GoalDraft, currentId?: string) {
+  async saveGoal(
+    draft: GoalDraft,
+    currentId?: string,
+    token?: string | null,
+  ) {
+    if (token) {
+      try {
+        await apiRequest(currentId ? `/goals/${currentId}` : "/goals", {
+          method: currentId ? "PUT" : "POST",
+          token,
+          body: draft,
+        });
+
+        return await this.getSnapshot(token);
+      } catch (error) {
+        if (!isOfflineFallbackCandidate(error)) {
+          throw error;
+        }
+      }
+    }
+
     const snapshot = await this.getSnapshot();
     const goal: Goal = {
       id: currentId ?? crypto.randomUUID(),
@@ -476,5 +704,45 @@ export const financeService = {
       : [...snapshot.goals, goal];
 
     return saveSnapshot({ ...snapshot, goals });
+  },
+
+  async generateReport(token?: string | null) {
+    if (token) {
+      try {
+        const report = await apiRequest<{
+          summary?: {
+            monthLabel: string;
+            totalIncome: number;
+            totalExpense: number;
+            balance: number;
+            topExpenseCategory: string;
+            recommendation?: ApiRecommendation | null;
+          };
+        }>("/reports/generate", {
+          method: "POST",
+          token,
+        });
+
+        if (report.summary) {
+          return {
+            monthLabel: report.summary.monthLabel,
+            incomeTotal: report.summary.totalIncome,
+            expenseTotal: report.summary.totalExpense,
+            netTotal: report.summary.balance,
+            topExpenseCategory: report.summary.topExpenseCategory,
+            recommendation: report.summary.recommendation
+              ? mapApiRecommendation(report.summary.recommendation)
+              : defaultRecommendations[0],
+          } satisfies ReportSummary;
+        }
+      } catch (error) {
+        if (!isOfflineFallbackCandidate(error)) {
+          throw error;
+        }
+      }
+    }
+
+    const snapshot = await this.getSnapshot(token);
+    return calculateReportSummary(snapshot);
   },
 };

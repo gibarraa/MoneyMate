@@ -1,4 +1,4 @@
-import { apiRequest } from "@/services/api";
+import { ApiError, apiRequest } from "@/services/api";
 import type {
   AuthSession,
   LoginPayload,
@@ -31,14 +31,47 @@ const readPersistedUser = () => {
   }
 };
 
+interface ApiUser {
+  id: string;
+  name: string;
+  email: string;
+  role?: string;
+  plan?: string;
+  joinedAt?: string;
+  createdAt?: string;
+}
+
+interface ApiSession {
+  token: string;
+  user: ApiUser;
+}
+
+const mapApiUser = (user: ApiUser): User => ({
+  id: user.id,
+  name: user.name,
+  email: user.email,
+  role: user.role ?? "Owner",
+  plan: user.plan ?? "Premium",
+  joinedAt: user.joinedAt ?? user.createdAt ?? new Date().toISOString(),
+});
+
 export const authService = {
   async login(payload: LoginPayload) {
     try {
-      return await apiRequest<AuthSession>("/auth/login", {
+      const session = await apiRequest<ApiSession>("/auth/login", {
         method: "POST",
         body: payload,
       });
-    } catch {
+
+      return {
+        token: session.token,
+        user: mapApiUser(session.user),
+      } satisfies AuthSession;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+
       const user =
         readPersistedUser() ??
         ({
@@ -57,11 +90,20 @@ export const authService = {
 
   async register(payload: RegisterPayload) {
     try {
-      return await apiRequest<AuthSession>("/auth/register", {
+      const session = await apiRequest<ApiSession>("/auth/register", {
         method: "POST",
         body: payload,
       });
-    } catch {
+
+      return {
+        token: session.token,
+        user: mapApiUser(session.user),
+      } satisfies AuthSession;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+
       const user: User = {
         id: crypto.randomUUID(),
         name: payload.name,
@@ -78,8 +120,17 @@ export const authService = {
 
   async getCurrentUser(token: string) {
     try {
-      return await apiRequest<User>("/auth/me", { token });
-    } catch {
+      const user = await apiRequest<ApiUser>("/auth/me", { token });
+      return mapApiUser(user);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 401) {
+          return null;
+        }
+
+        throw error;
+      }
+
       return readPersistedUser();
     }
   },
