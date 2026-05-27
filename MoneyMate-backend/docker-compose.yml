@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: moneymate-postgres
+    environment:
+      POSTGRES_DB: moneymate
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d moneymate"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mongo:
+    image: mongo:7
+    container_name: moneymate-mongo
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    image: node:20-alpine
+    container_name: moneymate-backend
+    working_dir: /app
+    command: >
+      sh -c "apk add --no-cache openssl &&
+      npm config set strict-ssl false &&
+      npm config set registry https://registry.yarnpkg.com &&
+      npm install &&
+      npx prisma generate &&
+      npx prisma migrate deploy &&
+      npm run dev"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/moneymate
+      MONGO_URI: mongodb://mongo:27017/moneymate
+      JWT_SECRET: moneymate_super_secret
+      PORT: 4000
+      CLIENT_URL: http://127.0.0.1:4173,http://localhost:4173,http://127.0.0.1:5173,http://localhost:5173
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - backend_node_modules:/app/node_modules
+
+volumes:
+  postgres_data:
+  mongo_data:
+  backend_node_modules:
